@@ -4,13 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ASCII beach</title>
-<meta name="claude:search" content="A top-down ASCII animation of waves washing onto a sandy beach. Lightly coloured characters show foam running up the shore, swirling lace patterns as the water drains back, darkening wet sand and breakers rolling in. Full-screen, looping; click to pause.">
+<meta name="claude:search" content="A top-down ASCII animation of waves washing onto a sandy beach. Dark, near-monochrome characters show pale foam running up the shore, swirling lace patterns as the water drains back, darkening wet sand and breakers rolling in. Full-screen, looping; click to pause.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { height: 100%; background: #f2e2bc; overflow: hidden; }
+  html, body { height: 100%; background: #1a1a1b; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; }
 </style>
 </head>
@@ -23,14 +23,14 @@ const ctx = canvas.getContext('2d');
 const bgCanvas = document.createElement('canvas');
 const bgCtx = bgCanvas.getContext('2d');
 
-/* ─── palette (light, sun-bleached) ─────────────────────────────── */
-const DRY    = [246, 230, 194];
-const WET    = [208, 186, 146];
-const SHALLOW= [138, 218, 208];
-const DEEP   = [ 82, 156, 200];
-const FOAM   = [246, 252, 250];
-const GRASS  = [150, 178, 110];
-const SHELL  = [236, 178, 166];
+/* ─── palette (dark, near-monochrome night) ─────────────────────────────── */
+const DRY    = [ 62,  61,  58];
+const WET    = [ 33,  33,  35];
+const SHALLOW= [ 44,  48,  52];
+const DEEP   = [ 10,  12,  15];
+const FOAM   = [214, 218, 222];
+const GRASS  = [ 96,  98,  92];
+const SHELL  = [150, 148, 144];
 
 /* ─── helpers ───────────────────────────────────────────────────── */
 const fract = v => v - Math.floor(v);
@@ -104,12 +104,12 @@ function frame(now) {
   if (!paused) simT += dt * slow;
   const t = simT;
   const aspect = cw / ch;           // cell width in row units
-  const amp = rows * 0.24;
+  const amp = rows * 0.2;
   const decay = Math.exp(-dt * slow / 7);
 
   /* shoreline per column */
   for (let x = 0; x < cols; x++) {
-    const base = rows * 0.5 + rows * 0.09 * (fbm(x * 0.018, 2.3) - 0.5) * 2
+    const base = rows * 0.34 + rows * 0.06 * (fbm(x * 0.018, 2.3) - 0.5) * 2
                + 1.6 * Math.abs(Math.sin(x * 0.045 + 1.3)) - 0.8;
     const s = shore(x, t), s0 = shore(x, t - 0.08);
     edge[x] = base - amp * s;
@@ -153,7 +153,7 @@ function frame(now) {
       if (d < 0.5) {
         /* ── sand ── */
         const ww = Math.pow(w, 0.6);
-        const tint = (noise(x * 0.4, y * 0.6) - 0.5) * 10;
+        const tint = (noise(x * 0.4, y * 0.6) - 0.5) * 6;
         const damp = smooth(-1.6, 0, d) * 0.35;
         const k = clamp(ww + damp);
         r = mix(DRY[0], WET[0], k) + tint;
@@ -163,15 +163,15 @@ function frame(now) {
         const h = hash(x, y);
         if (w > 0.35 && lace > 0.82) {
           glyph = '·'; const a = clamp((w - 0.35) * 1.6) * 0.8;
-          fr = mix(r, 252, a); fg = mix(g, 252, a); fb = mix(b, 248, a);
+          fr = mix(r, 170, a); fg = mix(g, 172, a); fb = mix(b, 174, a);
         } else if (h > 0.9975) {
           glyph = h > 0.9990 ? '@' : 'o'; fr = SHELL[0]; fg = SHELL[1]; fb = SHELL[2];
-        } else if (y < rows * 0.08 && noise(x * 0.1, y * 0.45) > 0.72 - y / rows && h > 0.45) {
+        } else if (y < rows * 0.04 && noise(x * 0.1, y * 0.45) > 0.76 - y / rows && h > 0.45) {
           glyph = '\\|/,\'"'[Math.floor(h * 6)];
           fr = GRASS[0]; fg = GRASS[1] + 10 * Math.sin(t * 1.3 + x * 0.3); fb = GRASS[2];
         } else if (h < 0.07) {
           glyph = h < 0.035 ? '.' : h < 0.06 ? ',' : ':';
-          fr = r - 34; fg = g - 36; fb = b - 34;
+          fr = r + 26; fg = g + 26; fb = b + 26;
         }
         sr = r; sg = g; sb = b;
       }
@@ -179,10 +179,10 @@ function frame(now) {
         /* ── water ── */
         if (d < 0) glyph = '';
         const deep = smooth(0, rows * 0.55, d);
-        const vary = (noise(X * 0.06 + t * 0.05, Y * 0.12) - 0.5) * 14;
+        const vary = (noise(X * 0.06 + t * 0.05, Y * 0.12) - 0.5) * 7;
         let wr = mix(SHALLOW[0], DEEP[0], deep) + vary;
         let wg = mix(SHALLOW[1], DEEP[1], deep) + vary;
-        let wb = mix(SHALLOW[2], DEEP[2], deep) + vary * 0.5;
+        let wb = mix(SHALLOW[2], DEEP[2], deep) + vary;
         const sheet = 0.22 + 0.78 * smooth(0, 4, d);
         r = mix(WET[0], wr, sheet); g = mix(WET[1], wg, sheet); b = mix(WET[2], wb, sheet);
 
@@ -195,7 +195,7 @@ function frame(now) {
                      * smooth(0.25, 0.85, lace);
         const f = clamp(Math.max(edgeF, laceF, crestF));
 
-        r = mix(r, FOAM[0], f * 0.55); g = mix(g, FOAM[1], f * 0.55); b = mix(b, FOAM[2], f * 0.55);
+        r = mix(r, FOAM[0], f * 0.3); g = mix(g, FOAM[1], f * 0.3); b = mix(b, FOAM[2], f * 0.3);
 
         if (cover < 1) { r = mix(sr, r, cover); g = mix(sg, g, cover); b = mix(sb, b, cover); }
 
@@ -203,14 +203,14 @@ function frame(now) {
           const hj = hash(x + 0.5, y + Math.floor(t * 3));
           glyph = f > 0.7 && hj > 0.8 ? (hj > 0.93 ? 'o' : '°')
                 : CHARS[clamp(Math.floor(f * (CHARS.length - 1) + 0.6 + (hj - 0.5) * 1.2), 1, CHARS.length - 1)];
-          fr = mix(wr + 50, 255, f); fg = mix(wg + 30, 255, f); fb = mix(wb + 20, 255, f);
+          fr = mix(wr + 40, FOAM[0], f); fg = mix(wg + 40, FOAM[1], f); fb = mix(wb + 40, FOAM[2], f);
         } else {
           const rip = ridge(noise(X * 0.14 + t * 0.08, Y * 0.32 - t * 0.35));
           if (rip > 0.93) {
             glyph = rip > 0.975 ? '~' : '-';
-            fr = wr + 38; fg = wg + 30; fb = wb + 22;
+            fr = wr + 26; fg = wg + 26; fb = wb + 28;
           } else if (hash(x, Math.floor(t * 1.5 + hash(y, x) * 9)) > 0.997 && d > 6) {
-            glyph = '\''; fr = 250; fg = 254; fb = 255;
+            glyph = '\''; fr = 150; fg = 154; fb = 160;
           }
         }
       }
@@ -228,6 +228,11 @@ function frame(now) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bgCanvas, -cw * 0.5, -ch * 0.5, cols * cw, rows * ch);
 
+  const vw = innerWidth, vh = innerHeight;
+  const vg = ctx.createRadialGradient(vw / 2, vh * 0.45, Math.min(vw, vh) * 0.25, vw / 2, vh * 0.45, Math.hypot(vw, vh) * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+
   ctx.font = `500 ${fontPx}px "IBM Plex Mono", ui-monospace, monospace`;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
@@ -237,6 +242,8 @@ function frame(now) {
     if (fill !== lastFill) { ctx.fillStyle = fill; lastFill = fill; }
     ctx.fillText(glyphs[k + 2], glyphs[k] * cw, glyphs[k + 1] * ch);
   }
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, vw, vh);
 
   requestAnimationFrame(frame);
 }
