@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASCII beach</title>
+<meta name="claude:search" content="A top-down ASCII animation of waves washing onto a sandy beach. Dark, near-monochrome characters show pale foam running up the shore, swirling lace patterns as the water drains back, darkening wet sand and breakers rolling in. Full-screen, looping; click to pause.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #1a1a1b; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: pointer; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Animated ASCII art of waves on a beach, seen from above"></canvas>
+<script>
+{
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const bgCanvas = document.createElement('canvas');
+const bgCtx = bgCanvas.getContext('2d');
+
+/* ─── palette (dark, near-monochrome night) ─────────────────────────────── */
+const DRY    = [ 62,  61,  58];
+const WET    = [ 33,  33,  35];
+const SHALLOW= [ 44,  48,  52];
+const DEEP   = [ 10,  12,  15];
+const FOAM   = [214, 218, 222];
+const GRASS  = [ 96,  98,  92];
+const SHELL  = [150, 148, 144];
+
+/* ─── helpers ───────────────────────────────────────────────────── */
+const fract = v => v - Math.floor(v);
+const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a)); return t * t * (3 - 2 * t); };
+const mix = (a, b, t) => a + (b - a) * t;
+const hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
+
+function noise(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const a = hash(ix, iy), b = hash(ix + 1, iy);
+  const c = hash(ix, iy + 1), d = hash(ix + 1, iy + 1);
+  return mix(mix(a, b, ux), mix(c, d, ux), uy);
+}
+const fbm = (x, y) => noise(x, y) * 0.65 + noise(x * 2.03 + 17.1, y * 2.03 + 3.7) * 0.35;
+const ridge = v => 1 - Math.abs(2 * v - 1);
+
+/* one swash cycle: quick run-up, long lazy backwash */
+function swash(p) {
+  if (p < 0.3) { const k = p / 0.3; return 1 - (1 - k) ** 3; }
+  const k = (p - 0.3) / 0.7;
+  return 1 - (0.5 - 0.5 * Math.cos(Math.PI * k));
+}
+
+/* ─── grid / sizing ─────────────────────────────────────────────── */
+let cols, rows, cw, ch, fontPx, dpr, wet, img;
+const fgCache = new Map();
+const rgb = (r, g, b) => {
+  const k = (r >> 2) << 12 | (g >> 2) << 6 | (b >> 2);
+  let s = fgCache.get(k);
+  if (!s) { s = `rgb(${r & ~3},${g & ~3},${b & ~3})`; fgCache.set(k, s); }
+  return s;
+};
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = innerWidth, H = innerHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  fontPx = clamp(Math.round(W / 150), 11, 16);
+  ctx.font = `500 ${fontPx}px "IBM Plex Mono", ui-monospace, monospace`;
+  cw = ctx.measureText('M').width;
+  ch = fontPx * 1.2;
+  cols = Math.ceil(W / cw) + 1;
+  rows = Math.ceil(H / ch) + 1;
+  bgCanvas.width = cols; bgCanvas.height = rows;
+  img = bgCtx.createImageData(cols, rows);
+  wet = new Float32Array(cols * rows);
+}
+
+/* ─── scene state ───────────────────────────────────────────────── */
+const edge = new Float32Array(1024);
+const rising = new Float32Array(1024);
+const vortices = Array.from({ length: 5 }, (_, i) => ({
+  ph: i * 1.7 + 0.4, sp: 0.03 + 0.02 * hash(i, 9), str: (i % 2 ? -1 : 1) * (0.5 + 0.4 * hash(i, 3)),
+}));
+
+function shore(x, t) {
+  const off = 0.09 * Math.sin(x * 0.028) + 0.05 * Math.sin(x * 0.083 + 2.1) + 0.1 * (noise(x * 0.03, t * 0.05) - 0.5);
+  return 0.5 * swash(fract(t / 6.2 + off))
+       + 0.3 * swash(fract(t / 8.9 + off * 1.4 + 0.41))
+       + 0.2 * swash(fract(t / 4.7 + off * 0.7 + 0.73));
+}
+
+let paused = false, simT = 0, last = performance.now();
+const slow = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
+const CHARS = ' .·:~≈';
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!paused) simT += dt * slow;
+  const t = simT;
+  const aspect = cw / ch;           // cell width in row units
+  const amp = rows * 0.2;
+  const decay = Math.exp(-dt * slow / 7);
+
+  /* shoreline per column */
+  for (let x = 0; x < cols; x++) {
+    const base = rows * 0.34 + rows * 0.06 * (fbm(x * 0.018, 2.3) - 0.5) * 2
+               + 1.6 * Math.abs(Math.sin(x * 0.045 + 1.3)) - 0.8;
+    const s = shore(x, t), s0 = shore(x, t - 0.08);
+    edge[x] = base - amp * s;
+    rising[x] = smooth(-0.002, 0.02, s - s0);
+  }
+
+  /* vortex positions hug the swash zone */
+  const vs = vortices.map((v, i) => {
+    const cx = (cols * aspect) * fract(0.13 + i * 0.21 + t * v.sp * 0.05 + 0.08 * Math.sin(t * 0.07 + v.ph));
+    const ex = edge[clamp(Math.floor(cx / aspect), 0, cols - 1)];
+    return { cx, cy: ex + 4 + 5 * Math.sin(t * 0.11 + v.ph), a: v.str * (0.8 + 0.4 * Math.sin(t * 0.3 + v.ph)), R2: 150 };
+  });
+
+  const data = img.data;
+  const glyphs = [];
+
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = y * cols + x;
+      const d = y + 0.5 - edge[x];
+
+      /* swirled coordinates in square units */
+      let X = x * aspect, Y = y;
+      for (const v of vs) {
+        const dx = X - v.cx, dy = Y - v.cy;
+        const a = v.a * Math.exp(-(dx * dx + dy * dy) / v.R2);
+        if (a > 0.01 || a < -0.01) {
+          const c = Math.cos(a), s = Math.sin(a);
+          X = v.cx + dx * c - dy * s; Y = v.cy + dx * s + dy * c;
+        }
+      }
+      const X2 = X + 0.6 * Math.sin(Y * 0.33 + t * 0.55);
+      const Y2 = Y + 0.5 * Math.sin(X * 0.19 - t * 0.45);
+      const lace = ridge(fbm(X2 * 0.42, Y2 * 0.42 + t * 0.12));
+
+      let r, g, b, glyph = '', fr, fg, fb;
+      let sr = 0, sg = 0, sb = 0;
+      const cover = smooth(-0.5, 0.5, d);
+      const w = wet[i] = Math.max(wet[i] * decay, cover);
+
+      if (d < 0.5) {
+        /* ── sand ── */
+        const ww = Math.pow(w, 0.6);
+        const tint = (noise(x * 0.4, y * 0.6) - 0.5) * 6;
+        const damp = smooth(-1.6, 0, d) * 0.35;
+        const k = clamp(ww + damp);
+        r = mix(DRY[0], WET[0], k) + tint;
+        g = mix(DRY[1], WET[1], k) + tint;
+        b = mix(DRY[2], WET[2], k) + tint * 0.6;
+
+        const h = hash(x, y);
+        if (w > 0.45 && lace > 0.9) {
+          glyph = '·'; const a = clamp((w - 0.35) * 1.6) * 0.8;
+          fr = mix(r, 170, a); fg = mix(g, 172, a); fb = mix(b, 174, a);
+        } else if (h > 0.9975) {
+          glyph = h > 0.9990 ? '@' : 'o'; fr = SHELL[0]; fg = SHELL[1]; fb = SHELL[2];
+        } else if (y < rows * 0.04 && noise(x * 0.1, y * 0.45) > 0.76 - y / rows && h > 0.45) {
+          glyph = '\\|/,\'"'[Math.floor(h * 6)];
+          fr = GRASS[0]; fg = GRASS[1] + 10 * Math.sin(t * 1.3 + x * 0.3); fb = GRASS[2];
+        } else if (h < 0.07) {
+          glyph = h < 0.035 ? '.' : h < 0.06 ? ',' : ':';
+          fr = r + 26; fg = g + 26; fb = b + 26;
+        }
+        sr = r; sg = g; sb = b;
+      }
+      if (d > -0.5) {
+        /* ── water ── */
+        if (d < 0) glyph = '';
+        const deep = smooth(0, rows * 0.55, d);
+        const vary = (noise(X * 0.06 + t * 0.05, Y * 0.12) - 0.5) * 7;
+        let wr = mix(SHALLOW[0], DEEP[0], deep) + vary;
+        let wg = mix(SHALLOW[1], DEEP[1], deep) + vary;
+        let wb = mix(SHALLOW[2], DEEP[2], deep) + vary;
+        const sheet = 0.22 + 0.78 * smooth(0, 4, d);
+        r = mix(WET[0], wr, sheet); g = mix(WET[1], wg, sheet); b = mix(WET[2], wb, sheet);
+
+        const rise = rising[x];
+        const edgeF = Math.exp(-d / mix(0.8, 1.9, rise)) * mix(0.55, 1, rise)
+                    * (0.65 + 0.6 * noise(X * 0.35, t * 0.8 + Y * 0.2));
+        const laceF = smooth(0.72, 0.96, lace) * Math.exp(-d / 5) * mix(0.6, 0.3, rise);
+        const c = Math.sin(Y * 0.5 + t * 1.6 + 4 * noise(X * 0.025, t * 0.06) + 0.8 * Math.sin(X * 0.04 + t * 0.2));
+        const crestF = smooth(0.82, 1, c) * smooth(3, 7, d) * (1 - smooth(rows * 0.3, rows * 0.55, d))
+                     * smooth(0.25, 0.85, lace);
+        const f = clamp(Math.max(edgeF, laceF, crestF));
+
+        r = mix(r, FOAM[0], f * 0.3); g = mix(g, FOAM[1], f * 0.3); b = mix(b, FOAM[2], f * 0.3);
+
+        if (cover < 1) { r = mix(sr, r, cover); g = mix(sg, g, cover); b = mix(sb, b, cover); }
+
+        if (f > 0.14) {
+          const hj = hash(x + 0.5, y + Math.floor(t * 3));
+          glyph = f > 0.7 && hj > 0.8 ? (hj > 0.93 ? 'o' : '°')
+                : CHARS[clamp(Math.floor(f * (CHARS.length - 1) + 0.6 + (hj - 0.5) * 1.2), 1, CHARS.length - 1)];
+          fr = mix(wr + 40, FOAM[0], f); fg = mix(wg + 40, FOAM[1], f); fb = mix(wb + 40, FOAM[2], f);
+        } else {
+          const rip = ridge(noise(X * 0.14 + t * 0.08, Y * 0.32 - t * 0.35));
+          if (rip > 0.93) {
+            glyph = rip > 0.975 ? '~' : '-';
+            fr = wr + 26; fg = wg + 26; fb = wb + 28;
+          } else if (hash(x, Math.floor(t * 1.5 + hash(y, x) * 9)) > 0.997 && d > 6) {
+            glyph = '\''; fr = 150; fg = 154; fb = 160;
+          }
+        }
+      }
+
+      const p = i * 4;
+      data[p] = r; data[p + 1] = g; data[p + 2] = b; data[p + 3] = 255;
+      if (glyph) glyphs.push(x, y, glyph, rgb(clamp(fr, 0, 255) | 0, clamp(fg, 0, 255) | 0, clamp(fb, 0, 255) | 0));
+    }
+  }
+
+  /* soft background: per-cell colours, smoothly upscaled */
+  bgCtx.putImageData(img, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bgCanvas, -cw * 0.5, -ch * 0.5, cols * cw, rows * ch);
+
+  const vw = innerWidth, vh = innerHeight;
+  const vg = ctx.createRadialGradient(vw / 2, vh * 0.45, Math.min(vw, vh) * 0.25, vw / 2, vh * 0.45, Math.hypot(vw, vh) * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+
+  ctx.font = `500 ${fontPx}px "IBM Plex Mono", ui-monospace, monospace`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  let lastFill = '';
+  for (let k = 0; k < glyphs.length; k += 4) {
+    const fill = glyphs[k + 3];
+    if (fill !== lastFill) { ctx.fillStyle = fill; lastFill = fill; }
+    ctx.fillText(glyphs[k + 2], glyphs[k] * cw, glyphs[k + 1] * ch);
+  }
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, vw, vh);
+
+  requestAnimationFrame(frame);
+}
+
+canvas.addEventListener('click', () => { paused = !paused; });
+addEventListener('resize', resize);
+const start = () => { resize(); requestAnimationFrame(t => { last = t; frame(t); }); };
+(document.fonts ? document.fonts.load(`500 14px "IBM Plex Mono"`).catch(() => {}) : Promise.resolve()).then(start);
+}
+</script>
+</body>
+</html>
