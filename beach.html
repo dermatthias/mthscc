@@ -86,13 +86,14 @@ function resize() {
 const edge = new Float32Array(1024);
 const rising = new Float32Array(1024);
 const vortices = Array.from({ length: 5 }, (_, i) => ({
-  ph: i * 1.7 + 0.4, sp: 0.03 + 0.02 * hash(i, 9), str: (i % 2 ? -1 : 1) * (1.8 + 1.2 * hash(i, 3)),
+  ph: i * 1.7 + 0.4, sp: 0.03 + 0.02 * hash(i, 9), str: (i % 2 ? -1 : 1) * (0.5 + 0.4 * hash(i, 3)),
 }));
 
 function shore(x, t) {
   const off = 0.09 * Math.sin(x * 0.028) + 0.05 * Math.sin(x * 0.083 + 2.1) + 0.1 * (noise(x * 0.03, t * 0.05) - 0.5);
-  return 0.68 * swash(fract(t / 10.5 + off))
-       + 0.32 * swash(fract(t / 15.1 + off * 1.4 + 0.41));
+  return 0.5 * swash(fract(t / 6.2 + off))
+       + 0.3 * swash(fract(t / 8.9 + off * 1.4 + 0.41))
+       + 0.2 * swash(fract(t / 4.7 + off * 0.7 + 0.73));
 }
 
 let paused = false, simT = 0, last = performance.now();
@@ -141,8 +142,8 @@ function frame(now) {
           X = v.cx + dx * c - dy * s; Y = v.cy + dx * s + dy * c;
         }
       }
-      const X2 = X + 1.4 * Math.sin(Y * 0.33 + t * 0.55);
-      const Y2 = Y + 1.1 * Math.sin(X * 0.19 - t * 0.45);
+      const X2 = X + 0.6 * Math.sin(Y * 0.33 + t * 0.55);
+      const Y2 = Y + 0.5 * Math.sin(X * 0.19 - t * 0.45);
       const lace = ridge(fbm(X2 * 0.42, Y2 * 0.42 + t * 0.12));
 
       let r, g, b, glyph = '', fr, fg, fb;
@@ -161,7 +162,7 @@ function frame(now) {
         b = mix(DRY[2], WET[2], k) + tint * 0.6;
 
         const h = hash(x, y);
-        if (w > 0.35 && lace > 0.82) {
+        if (w > 0.45 && lace > 0.9) {
           glyph = '·'; const a = clamp((w - 0.35) * 1.6) * 0.8;
           fr = mix(r, 170, a); fg = mix(g, 172, a); fb = mix(b, 174, a);
         } else if (h > 0.9975) {
@@ -189,7 +190,7 @@ function frame(now) {
         const rise = rising[x];
         const edgeF = Math.exp(-d / mix(0.8, 1.9, rise)) * mix(0.55, 1, rise)
                     * (0.65 + 0.6 * noise(X * 0.35, t * 0.8 + Y * 0.2));
-        const laceF = smooth(0.6, 0.92, lace) * Math.exp(-d / 8) * mix(1, 0.55, rise);
+        const laceF = smooth(0.72, 0.96, lace) * Math.exp(-d / 5) * mix(0.6, 0.3, rise);
         const c = Math.sin(Y * 0.5 + t * 1.6 + 4 * noise(X * 0.025, t * 0.06) + 0.8 * Math.sin(X * 0.04 + t * 0.2));
         const crestF = smooth(0.82, 1, c) * smooth(3, 7, d) * (1 - smooth(rows * 0.3, rows * 0.55, d))
                      * smooth(0.25, 0.85, lace);
